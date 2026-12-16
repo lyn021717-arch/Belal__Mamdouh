@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الفرز بالأولوية | ER Triage Queue</title>
+<meta name="description" content="مشروع C++ يرتّب مرضى الطوارئ حسب خطورة الحالة باستخدام طابور الأولوية.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #eef2f5;
+  --surface: #ffffff;
+  --ink: #13222d;
+  --muted: #55677a;
+  --line: #d3dce4;
+  --accent: #0e5a8a;
+  --accent-ink: #ffffff;
+  --code-bg: #0f1c26;
+  --code-ink: #d7e4ee;
+  --s1: #c8372d; --s2: #e07b20; --s3: #d9a90f; --s4: #3e9a5b; --s5: #3b73b8;
+  --s-ink: #ffffff;
+  color-scheme: light;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1820; --surface: #16242f; --ink: #e6eef4; --muted: #92a6b6; --line: #2a3d4b;
+    --accent: #5fb0e6; --accent-ink: #08202f; --code-bg: #0a131a; --code-ink: #cfe0ec;
+    --s1: #e5584d; --s2: #ee9140; --s3: #e8bb33; --s4: #58b676; --s5: #6a9fd8;
+    --s-ink: #0e1820;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1820; --surface: #16242f; --ink: #e6eef4; --muted: #92a6b6; --line: #2a3d4b;
+  --accent: #5fb0e6; --accent-ink: #08202f; --code-bg: #0a131a; --code-ink: #cfe0ec;
+  --s1: #e5584d; --s2: #ee9140; --s3: #e8bb33; --s4: #58b676; --s5: #6a9fd8;
+  --s-ink: #0e1820;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, system-ui, sans-serif;
+  font-size: 17px; line-height: 1.8;
+}
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.wrap { max-width: 880px; margin: 0 auto; padding: 0 20px; }
+header.top { padding: 48px 0 28px; }
+h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); line-height: 1.2; margin: 0 0 10px; font-weight: 700; }
+.lead { font-size: 1.1rem; color: var(--muted); max-width: 60ch; margin: 0; }
+.en { direction: ltr; unicode-bidi: embed; }
+h2 { font-size: 1.5rem; margin: 0 0 8px; }
+section { padding: 28px 0; }
+p { margin: 0 0 12px; max-width: 65ch; }
+
+/* لوحة الفرز التفاعلية */
+.board { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.board-head { padding: 18px 20px; border-bottom: 1px solid var(--line); }
+.board-head h2 { margin: 0 0 4px; font-size: 1.2rem; }
+.board-head p { margin: 0; color: var(--muted); font-size: .95rem; }
+form.add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 2px; }
+input, select, button { font: inherit; }
+input[type=text], select {
+  width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--ink);
+}
+.btn {
+  padding: 9px 18px; border-radius: 6px; border: 1px solid var(--accent);
+  background: var(--accent); color: var(--accent-ink); font-weight: 700; cursor: pointer;
+}
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+form.add .btn { align-self: end; }
+.queue { list-style: none; margin: 0; padding: 0; min-height: 120px; }
+.row {
+  display: grid; grid-template-columns: 2.2rem 2.6rem 1fr auto; align-items: center; gap: 12px;
+  padding: 12px 20px; border-bottom: 1px solid var(--line); border-inline-start: 6px solid var(--c);
+}
+.row:last-child { border-bottom: 0; }
+.rank { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tag {
+  width: 2.2rem; height: 2.2rem; border-radius: 50%; display: grid; place-items: center;
+  background: var(--c); color: var(--s-ink); font-weight: 700;
+}
+.who b { display: block; line-height: 1.3; }
+.who span { color: var(--muted); font-size: .9rem; }
+.pid { color: var(--muted); font-size: .85rem; direction: ltr; }
+.first { background: color-mix(in srgb, var(--c) 10%, var(--surface)); }
+.empty { padding: 34px 20px; color: var(--muted); text-align: center; }
+.board-foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 14px 20px; border-top: 1px solid var(--line); }
+#status { margin: 0; color: var(--muted); min-height: 1.8em; max-width: none; }
+
+/* مفتاح الألوان */
+.legend { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.legend li { background: var(--surface); border: 1px solid var(--line); border-top: 5px solid var(--c); border-radius: 6px; padding: 8px 10px; font-size: .9rem; line-height: 1.5; }
+.legend b { display: block; font-size: 1.15rem; }
+.rule { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin-top: 14px; }
+.rule ol { margin: 6px 0 0; padding-inline-start: 22px; }
+
+/* الكود */
+details { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+summary { cursor: pointer; padding: 12px 18px; font-weight: 700; }
+pre {
+  direction: ltr; text-align: left; margin: 0; padding: 18px; overflow-x: auto;
+  background: var(--code-bg); color: var(--code-ink); font-size: .82rem; line-height: 1.55;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; border-radius: 0 0 8px 8px;
+}
+code.inline { direction: ltr; unicode-bidi: embed; background: var(--surface); border: 1px solid var(--line); padding: 1px 6px; border-radius: 4px; font-size: .9em; }
+.dl { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.dl a { text-decoration: none; }
+footer { padding: 30px 0 50px; color: var(--muted); font-size: .9rem; border-top: 1px solid var(--line); margin-top: 20px; }
+
+@media (max-width: 640px) {
+  form.add { grid-template-columns: 1fr; }
+  .legend { grid-template-columns: 1fr 1fr; }
+  .row { grid-template-columns: 1.6rem 2.2rem 1fr; }
+  .pid { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <h1>الفرز بالأولوية</h1>
+  <p class="lead">برنامج C++ يرتّب مرضى الطوارئ حسب خطورة الحالة، فيدخل الأخطر أولاً حتى لو وصل متأخراً. <span class="en">(ER Triage Queue)</span></p>
+</header>
+
+<main>
+<section aria-labelledby="demo-title" style="padding-top:8px">
+  <div class="board">
+    <div class="board-head">
+      <h2 id="demo-title">جرّب الطابور بنفسك</h2>
+      <p>سجّل مرضى بخطورات مختلفة، ثم استدعِ التالي وشاهد من يُنادى عليه أولاً.</p>
+    </div>
+    <form class="add" id="addForm">
+      <div>
+        <label for="pname">اسم المريض</label>
+        <input type="text" id="pname" autocomplete="off" required>
+      </div>
+      <div>
+        <label for="psev">الخطورة</label>
+        <select id="psev">
+          <option value="1">1 - إنعاش فوري</option>
+          <option value="2">2 - طارئ جداً</option>
+          <option value="3" selected>3 - عاجل</option>
+          <option value="4">4 - أقل استعجالاً</option>
+          <option value="5">5 - غير عاجل</option>
+        </select>
+      </div>
+      <button class="btn" type="submit">تسجيل المريض</button>
+    </form>
+    <ol class="queue" id="queue" aria-label="قائمة الانتظار"></ol>
+    <div class="board-foot">
+      <p id="status" role="status" aria-live="polite"></p>
+      <button class="btn" type="button" id="callBtn">استدعاء المريض التالي</button>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="rule-title">
+  <h2 id="rule-title">كيف يتحدد الترتيب؟</h2>
+  <p>كل مريض يأخذ رمز خطورة من 1 (الأخطر) إلى 5 (الأقل استعجالاً).</p>
+  <ul class="legend" aria-label="مستويات الخطورة">
+    <li style="--c:var(--s1)"><b>1</b>إنعاش فوري</li>
+    <li style="--c:var(--s2)"><b>2</b>طارئ جداً</li>
+    <li style="--c:var(--s3)"><b>3</b>عاجل</li>
+    <li style="--c:var(--s4)"><b>4</b>أقل استعجالاً</li>
+    <li style="--c:var(--s5)"><b>5</b>غير عاجل</li>
+  </ul>
+  <div class="rule">
+    يُنادى على المرضى بهذا التسلسل:
+    <ol>
+      <li>الخطورة الأصغر أولاً.</li>
+      <li>عند تساوي الخطورة، الأسبق تسجيلاً أولاً.</li>
+    </ol>
+  </div>
+</section>
+
+<section aria-labelledby="how-title">
+  <h2 id="how-title">كيف يعمل الكود؟</h2>
+  <p>يستخدم المشروع طابور أولوية <code class="inline">std::priority_queue</code> مع كلاس مقارنة يحدد الأولوية. التسجيل والاستدعاء كلٌّ منهما <span class="en">O(log n)</span>.</p>
+  <p>التشغيل من سطر الأوامر:</p>
+  <pre style="border-radius:8px">g++ -std=c++17 triage_simple.cpp -o triage
+./triage</pre>
+  <div class="dl">
+    <a class="btn" href="triage_simple.cpp" download>تحميل الكود (.cpp)</a>
+    <a class="btn ghost" href="triage_simple_report.pdf">تقرير المشروع (PDF)</a>
+  </div>
+</section>
+
+<section aria-labelledby="code-title">
+  <h2 id="code-title">الكود الكامل</h2>
+  <details>
+    <summary>عرض الكود</summary>
+<pre>#include &lt;cstdlib&gt;
+#include &lt;iostream&gt;
+#include &lt;queue&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
+using namespace std;
+
+// بيانات المريض
+struct Patient {
+    int id;
+    string name;
+    int severity;   // 1 = الأخطر ... 5 = الأقل استعجالاً
+};
+
+// قاعدة الترتيب: الأخطر أولاً، ولو التساوي فالأسبق (id أصغر) أولاً
+// (priority_queue تطلّع الأكبر، فالمقارنة معكوسة)
+struct Compare {
+    bool operator()(const Patient&amp; a, const Patient&amp; b) const {
+        if (a.severity != b.severity) return a.severity &gt; b.severity;
+        return a.id &gt; b.id;
+    }
+};
+
+// أسماء مستويات الخطورة (الفهرس 0 غير مستخدم)
+const string levels[6] = {&quot;&quot;, &quot;Resuscitation&quot;, &quot;Emergent&quot;, &quot;Urgent&quot;, &quot;Less urgent&quot;, &quot;Non-urgent&quot;};
+
+// قراءة رقم صحيح داخل نطاق، وتكرار السؤال لو الإدخال غلط
+int readInt(const string&amp; msg, int lo, int hi) {
+    int x;
+    while (true) {
+        cout &lt;&lt; msg;
+        if (cin &gt;&gt; x) {
+            cin.ignore(10000, &#x27;\n&#x27;);            // نتخلص من باقي السطر
+            if (x &gt;= lo &amp;&amp; x &lt;= hi) return x;
+        } else {
+            if (cin.eof()) exit(0);             // انتهى الإدخال
+            cin.clear();                        // نصلّح حالة الخطأ
+            cin.ignore(10000, &#x27;\n&#x27;);            // نتجاهل السطر الغلط
+        }
+        cout &lt;&lt; &quot;Invalid input, enter a number from &quot; &lt;&lt; lo &lt;&lt; &quot; to &quot; &lt;&lt; hi &lt;&lt; &quot;\n&quot;;
+    }
+}
+
+int main() {
+    priority_queue&lt;Patient, vector&lt;Patient&gt;, Compare&gt; waiting;
+    int nextId = 1;
+    int choice;
+
+    do {
+        cout &lt;&lt; &quot;\n1) Register patient\n2) Call next patient\n3) Show waiting list\n0) Exit\n&quot;;
+        choice = readInt(&quot;Choice: &quot;, 0, 3);
+
+        if (choice == 1) {
+            Patient p;
+            p.id = nextId++;
+            cout &lt;&lt; &quot;Name: &quot;;
+            if (!getline(cin, p.name)) break;
+            cout &lt;&lt; &quot;Severity: &quot;;
+            for (int s = 1; s &lt;= 5; ++s) cout &lt;&lt; s &lt;&lt; &quot;=&quot; &lt;&lt; levels[s] &lt;&lt; &quot; &quot;;
+            cout &lt;&lt; &quot;\n&quot;;
+            p.severity = readInt(&quot;Severity (1-5): &quot;, 1, 5);
+            waiting.push(p);
+            cout &lt;&lt; &quot;Registered #&quot; &lt;&lt; p.id &lt;&lt; &quot; &quot; &lt;&lt; p.name &lt;&lt; &quot;\n&quot;;
+        }
+        else if (choice == 2) {
+            if (waiting.empty()) {
+                cout &lt;&lt; &quot;No patients waiting.\n&quot;;
+            } else {
+                Patient p = waiting.top();      // أعلى أولوية
+                waiting.pop();                  // نشيله من الطابور
+                cout &lt;&lt; &quot;Next: #&quot; &lt;&lt; p.id &lt;&lt; &quot; &quot; &lt;&lt; p.name
+                     &lt;&lt; &quot; (&quot; &lt;&lt; levels[p.severity] &lt;&lt; &quot;)\n&quot;;
+            }
+        }
+        else if (choice == 3) {
+            if (waiting.empty()) {
+                cout &lt;&lt; &quot;Waiting room is empty.\n&quot;;
+            } else {
+                auto copy = waiting;            // نسخة عشان نعرض من غير ما نمسح الأصل
+                int rank = 1;
+                while (!copy.empty()) {
+                    Patient p = copy.top();
+                    cout &lt;&lt; rank++ &lt;&lt; &quot;. #&quot; &lt;&lt; p.id &lt;&lt; &quot; &quot; &lt;&lt; p.name
+                         &lt;&lt; &quot; - &quot; &lt;&lt; levels[p.severity] &lt;&lt; &quot;\n&quot;;
+                    copy.pop();
+                }
+            }
+        }
+    } while (choice != 0);
+
+    cout &lt;&lt; &quot;Goodbye. &quot; &lt;&lt; waiting.size() &lt;&lt; &quot; patient(s) still waiting.\n&quot;;
+    return 0;
+}
+</pre>
+  </details>
+</section>
+</main>
+
+<footer>مشروع جامعي بلغة C++ &middot; بلال ممدوح</footer>
+</div>
+
+<script>
+(function () {
+  var LEVELS = {1: "إنعاش فوري", 2: "طارئ جداً", 3: "عاجل", 4: "أقل استعجالاً", 5: "غير عاجل"};
+  var nextId = 1;
+  var waiting = [];
+
+  var queueEl = document.getElementById("queue");
+  var statusEl = document.getElementById("status");
+  var callBtn = document.getElementById("callBtn");
+  var form = document.getElementById("addForm");
+  var nameInput = document.getElementById("pname");
+  var sevSelect = document.getElementById("psev");
+
+  // نفس قاعدة Compare في الكود: الخطورة الأصغر ثم الأسبق (id أصغر)
+  function sortedQueue() {
+    return waiting.slice().sort(function (a, b) {
+      return (a.severity - b.severity) || (a.id - b.id);
+    });
+  }
+
+  function setStatus(t) { statusEl.textContent = t; }
+
+  function render() {
+    var list = sortedQueue();
+    queueEl.textContent = "";
+    callBtn.disabled = list.length === 0;
+    if (list.length === 0) {
+      var li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "غرفة الانتظار فارغة. سجّل مريضاً لتبدأ.";
+      queueEl.appendChild(li);
+      return;
+    }
+    list.forEach(function (p, i) {
+      var li = document.createElement("li");
+      li.className = "row" + (i === 0 ? " first" : "");
+      li.style.setProperty("--c", "var(--s" + p.severity + ")");
+
+      var rank = document.createElement("span");
+      rank.className = "rank";
+      rank.textContent = String(i + 1);
+
+      var tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = String(p.severity);
+
+      var who = document.createElement("div");
+      who.className = "who";
+      var b = document.createElement("b");
+      b.textContent = p.name;
+      var sp = document.createElement("span");
+      sp.textContent = LEVELS[p.severity];
+      who.appendChild(b);
+      who.appendChild(sp);
+
+      var pid = document.createElement("span");
+      pid.className = "pid";
+      pid.textContent = "#" + p.id;
+
+      li.appendChild(rank);
+      li.appendChild(tag);
+      li.appendChild(who);
+      li.appendChild(pid);
+      queueEl.appendChild(li);
+    });
+  }
+
+  function addPatient(name, sev) {
+    var p = {id: nextId++, name: name, severity: sev};
+    waiting.push(p);
+    return p;
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = nameInput.value.trim();
+    if (!name) { setStatus("اكتب اسم المريض أولاً."); nameInput.focus(); return; }
+    var p = addPatient(name, parseInt(sevSelect.value, 10));
+    nameInput.value = "";
+    nameInput.focus();
+    render();
+    setStatus("سُجّل المريض #" + p.id + " " + p.name + " بخطورة " + p.severity + ".");
+  });
+
+  callBtn.addEventListener("click", function () {
+    var list = sortedQueue();
+    if (list.length === 0) { setStatus("لا يوجد مرضى في الانتظار."); return; }
+    var p = list[0];
+    waiting = waiting.filter(function (x) { return x.id !== p.id; });
+    render();
+    setStatus("نودي على: #" + p.id + " " + p.name + " (" + LEVELS[p.severity] + ").");
+  });
+
+  // مرضى تجريبيون: علي (4) ثم منى (2) ثم عمر (2)
+  addPatient("علي", 4);
+  addPatient("منى", 2);
+  addPatient("عمر", 2);
+  render();
+  setStatus("مثال: وصل علي أولاً، لكن منى وعمر حالتهما أخطر.");
+})();
+</script>
+</body>
+</html>
